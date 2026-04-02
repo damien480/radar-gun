@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ProSpeed Radar Gun</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --green:#00ff88;--green-dim:#00cc66;--red:#ff4444;--amber:#ffaa00;
+  --bg:#0d0d0d;--panel:#1a1a1a;--border:#2a2a2a;
+}
+html,body{height:100%;background:var(--bg);overflow-x:hidden;}
+body{font-family:'Share Tech Mono',monospace;color:#ccc;padding:12px;display:flex;flex-direction:column;align-items:center;}
+#app{width:100%;max-width:480px;}
+#brand{font-family:'Oswald',sans-serif;font-size:11px;letter-spacing:4px;color:#444;text-align:center;text-transform:uppercase;margin-bottom:10px;}
+
+/* Camera */
+#cam-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:14px;overflow:hidden;border:1px solid #222;margin-bottom:10px;}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;}
+#trail-canvas,#overlay{position:absolute;inset:0;width:100%;height:100%;}
+#detect-box{position:absolute;border:2px solid var(--green);border-radius:4px;display:none;pointer-events:none;box-shadow:0 0 10px rgba(0,255,136,0.3);}
+
+/* HUD overlays */
+#speed-hud{position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.8);border:1px solid #1a4a1a;border-radius:10px;padding:8px 14px;text-align:center;z-index:10;}
+#hud-val{font-family:'Oswald',sans-serif;font-size:64px;font-weight:700;color:var(--green);line-height:1;transition:color 0.1s;}
+#hud-val.warn{color:var(--amber);}
+#hud-val.danger{color:var(--red);}
+#hud-unit{font-size:10px;color:#3a9a3a;letter-spacing:2px;}
+#hud-type{font-family:'Oswald',sans-serif;font-size:11px;color:#2a7a2a;letter-spacing:1px;margin-top:2px;}
+
+#status-hud{position:absolute;top:10px;right:10px;background:rgba(0,0,0,0.8);border:1px solid #333;border-radius:6px;padding:5px 10px;font-size:9px;color:#555;letter-spacing:1px;z-index:10;}
+
+/* Calibration overlay */
+#calib-overlay{position:absolute;inset:0;background:rgba(0,0,0,0.7);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:crosshair;z-index:20;display:none;}
+#calib-msg{color:#fff;font-size:12px;letter-spacing:1px;text-align:center;padding:0 24px;line-height:1.7;}
+#calib-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.calib-dot{position:absolute;width:16px;height:16px;border-radius:50%;background:var(--amber);border:2px solid #fff;transform:translate(-50%,-50%);pointer-events:none;z-index:21;}
+
+/* Sensitivity */
+#sens-row{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:0 4px;}
+#sens-lbl{font-size:9px;color:#444;letter-spacing:2px;white-space:nowrap;}
+#sens-in{flex:1;accent-color:var(--green);}
+#sens-val{font-size:11px;color:#666;min-width:24px;text-align:right;}
+
+/* Unit toggle */
+#unit-row{display:flex;gap:6px;margin-bottom:10px;}
+.unit-btn{flex:1;background:#111;border:1px solid var(--border);border-radius:6px;color:#555;font-family:'Share Tech Mono',monospace;font-size:10px;padding:6px;cursor:pointer;letter-spacing:2px;text-align:center;transition:all 0.1s;}
+.unit-btn.active{background:#0a1e0a;border-color:#2a6a2a;color:var(--green-dim);}
+
+/* Stats */
+#stats-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;}
+.stat{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px;text-align:center;}
+.stat-l{font-size:9px;letter-spacing:2px;color:#444;text-transform:uppercase;margin-bottom:3px;}
+.stat-v{font-family:'Oswald',sans-serif;font-size:22px;font-weight:700;color:#888;}
+.stat-v.hi{color:var(--green);}
+
+/* Log */
+#log-box{background:#0a0a0a;border:1px solid var(--border);border-radius:10px;padding:8px 10px;max-height:100px;overflow-y:auto;margin-bottom:10px;scrollbar-width:thin;scrollbar-color:#222 transparent;}
+#log-hdr{font-size:9px;letter-spacing:2px;color:#333;margin-bottom:4px;}
+.le{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid #111;font-size:11px;}
+.le:last-child{border:none;}
+.le-n{color:#333;width:18px;}
+.le-s{color:var(--green);font-family:'Oswald',sans-serif;font-size:14px;font-weight:700;}
+.le-t{color:#555;font-size:10px;}
+.le-ts{color:#333;font-size:10px;}
+#empty{color:#2a2a2a;font-size:10px;text-align:center;padding:6px;letter-spacing:1px;}
+
+/* Buttons */
+#btn-row{display:flex;gap:8px;}
+#cam-btn{flex:1;background:#0a1a0a;border:2px solid #1a4a1a;border-radius:50px;color:var(--green);font-family:'Oswald',sans-serif;font-size:16px;font-weight:700;letter-spacing:3px;padding:16px 0;cursor:pointer;}
+#cam-btn:active{background:#050f05;border-color:var(--green);}
+#calib-btn,#clr-btn{background:var(--panel);border:1px solid var(--border);border-radius:10px;color:#555;font-family:'Share Tech Mono',monospace;font-size:10px;padding:10px 14px;cursor:pointer;letter-spacing:1px;}
+#calib-btn:active,#clr-btn:active{color:#888;background:#222;}
+
+#tip{font-size:10px;color:#333;text-align:center;margin-top:10px;letter-spacing:1px;line-height:1.6;}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="brand">⚾ ProSpeed Vision — Camera Radar</div>
+
+  <div id="cam-wrap">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="trail-canvas"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="detect-box"></div>
+
+    <div id="speed-hud">
+      <div id="hud-val">--</div>
+      <div id="hud-unit">MPH</div>
+      <div id="hud-type">TAP START</div>
+    </div>
+
+    <div id="status-hud">OFFLINE</div>
+
+    <div id="calib-overlay" id="calib-overlay" onclick="calibClick(event)">
+      <div id="calib-msg">CALIBRATION<br><br>Tap the <b style="color:#ffaa00">pitcher's mound</b><br>then <b style="color:#ffaa00">home plate</b><br><span style="color:#555;font-size:10px">(sets real scale = 60.5 ft)</span></div>
+      <svg id="calib-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <line id="cline" x1="0" y1="0" x2="0" y2="0" stroke="#ffaa00" stroke-width="0.5" stroke-dasharray="2,2" opacity="0"/>
+      </svg>
+    </div>
+  </div>
+
+  <div id="sens-row">
+    <span id="sens-lbl">SENSITIVITY</span>
+    <input id="sens-in" type="range" min="8" max="60" value="22" step="1" oninput="updateSens(this.value)">
+    <span id="sens-val">22</span>
+  </div>
+
+  <div id="unit-row">
+    <button class="unit-btn active" id="btn-mph" onclick="setUnit('mph')">MPH</button>
+    <button class="unit-btn" id="btn-kph" onclick="setUnit('kph')">KPH</button>
+  </div>
+
+  <div id="stats-row">
+    <div class="stat"><div class="stat-l">Max</div><div class="stat-v hi" id="s-max">---</div></div>
+    <div class="stat"><div class="stat-l">Avg</div><div class="stat-v" id="s-avg">---</div></div>
+    <div class="stat"><div class="stat-l">Count</div><div class="stat-v" id="s-cnt">0</div></div>
+  </div>
+
+  <div id="log-box">
+    <div id="log-hdr">PITCH LOG</div>
+    <div id="log-body"><div id="empty">-- no pitches recorded --</div></div>
+  </div>
+
+  <div id="btn-row">
+    <button id="cam-btn" onclick="toggleCamera()">START CAMERA</button>
+    <button id="calib-btn" onclick="startCalib()">CALIB</button>
+    <button id="clr-btn" onclick="clearAll()">CLR</button>
+  </div>
+
+  <div id="tip">Open this file in Chrome on Android.<br>Tap START CAMERA and allow camera access.<br>Use CALIB to set real-world scale for accuracy.</div>
+</div>
+
+<script>
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const trailCanvas = document.getElementById('trail-canvas');
+const detectBox = document.getElementById('detect-box');
+const hudVal = document.getElementById('hud-val');
+const hudType = document.getElementById('hud-type');
+const hudUnit = document.getElementById('hud-unit');
+const statusHud = document.getElementById('status-hud');
+const calibOverlayEl = document.getElementById('calib-overlay');
+
+let ctx, trailCtx;
+let stream = null;
+let running = false;
+let frameTimer = null;
+let prevFrame = null;
+let frameW = 0, frameH = 0;
+const offscreen = document.createElement('canvas');
+const offCtx = offscreen.getContext('2d', {willReadFrequently: true});
+
+let sensitivity = 22;
+let unit = 'mph';
+let pixelsPerFoot = null;
+let calibPoints = [];
+let calibMode = false;
+let pitches = [];
+let motionHistory = [];
+let lastSpeed = 0;
+let pitchInFlight = false;
+let noMotionFrames = 0;
+
+const PITCH_TYPES = [
+  {n:'CHANGEUP',mn:70,mx:85},{n:'CURVEBALL',mn:72,mx:84},
+  {n:'SLIDER',mn:80,mx:90},{n:'CUTTER',mn:86,mx:94},
+  {n:'SINKER',mn:87,mx:95},{n:'FASTBALL',mn:88,mx:97},
+  {n:'4-SEAM FB',mn:90,mx:102}
+];
+function getPitchType(mph){
+  let m=null;
+  for(const p of PITCH_TYPES) if(mph>=p.mn-4&&mph<=p.mx+4) m=p;
+  return m?m.n:'FASTBALL';
+}
+
+function updateSens(v){ sensitivity=parseInt(v); document.getElementById('sens-val').textContent=v; }
+
+function setUnit(u){
+  unit=u;
+  hudUnit.textContent=u.toUpperCase();
+  document.getElementById('btn-mph').classList.toggle('active',u==='mph');
+  document.getElementById('btn-kph').classList.toggle('active',u==='kph');
+  updateStats();
+  renderLog();
+}
+
+function toDisplay(mph){ return unit==='kph' ? Math.round(mph*1.60934) : Math.round(mph); }
+
+async function toggleCamera(){
+  const btn = document.getElementById('cam-btn');
+  if(running){ stopCamera(); btn.textContent='START CAMERA'; return; }
+
+  try{
+    // Try rear camera first, fall back to any camera
+    let constraints = {video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}}};
+    try{ stream = await navigator.mediaDevices.getUserMedia(constraints); }
+    catch(e){ stream = await navigator.mediaDevices.getUserMedia({video:true}); }
+
+    video.srcObject = stream;
+    await video.play();
+    running = true;
+    btn.textContent = 'STOP CAMERA';
+    statusHud.textContent = 'LIVE';
+    statusHud.style.color = 'var(--green)';
+    hudType.textContent = 'READY';
+
+    video.addEventListener('loadedmetadata', initCanvases, {once:true});
+    setTimeout(initCanvases, 800);
+  } catch(err){
+    statusHud.textContent = 'ERROR';
+    alert('Camera error: ' + err.message + '\n\nMake sure you opened this file in Chrome and tapped "Allow" for camera access.');
+  }
+}
+
+function initCanvases(){
+  frameW = video.videoWidth || 640;
+  frameH = video.videoHeight || 480;
+  [overlay, trailCanvas, offscreen].forEach(c=>{ c.width=frameW; c.height=frameH; });
+  ctx = overlay.getContext('2d');
+  trailCtx = trailCanvas.getContext('2d');
+  trailCtx.clearRect(0,0,frameW,frameH);
+  if(frameTimer) clearInterval(frameTimer);
+  frameTimer = setInterval(processFrame, 33); // ~30fps
+}
+
+function stopCamera(){
+  running=false;
+  clearInterval(frameTimer);
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream=null;
+  statusHud.textContent='OFFLINE';
+  statusHud.style.color='#555';
+  hudType.textContent='TAP START';
+}
+
+function processFrame(){
+  if(!running || video.readyState < 2) return;
+  offCtx.drawImage(video, 0, 0, frameW, frameH);
+  const cur = offCtx.getImageData(0, 0, frameW, frameH);
+  if(!prevFrame){ prevFrame=cur; return; }
+
+  const curD=cur.data, prevD=prevFrame.data;
+  const bs=8; // block size
+  let motionMass=0, sumX=0, sumY=0, maxDiff=0;
+
+  for(let by=0; by<frameH-bs; by+=bs){
+    for(let bx=0; bx<frameW-bs; bx+=bs){
+      let diff=0;
+      for(let dy=0; dy<bs; dy+=2){
+        for(let dx=0; dx<bs; dx+=2){
+          const i=((by+dy)*frameW+(bx+dx))*4;
+          diff+=Math.abs(curD[i]-prevD[i])+Math.abs(curD[i+1]-prevD[i+1])+Math.abs(curD[i+2]-prevD[i+2]);
+        }
+      }
+      diff/=(bs/2)*(bs/2);
+      if(diff > sensitivity*3){
+        motionMass+=diff;
+        sumX+=bx*diff; sumY+=by*diff;
+        if(diff>maxDiff) maxDiff=diff;
+      }
+    }
+  }
+
+  ctx.clearRect(0,0,frameW,frameH);
+
+  if(motionMass > sensitivity*40){
+    const cx = sumX/motionMass + bs/2;
+    const cy = sumY/motionMass + bs/2;
+    noMotionFrames=0;
+    motionHistory.push({x:cx, y:cy, t:Date.now()});
+    if(motionHistory.length>20) motionHistory.shift();
+
+    updateDetectBox(cx, cy, maxDiff);
+    appendTrail(cx, cy);
+
+    if(!pitchInFlight){ pitchInFlight=true; }
+
+    if(motionHistory.length>=4){
+      const spd = estimateSpeed();
+      if(spd>15 && spd<135){ lastSpeed=spd; showSpeed(spd); }
+    }
+  } else {
+    noMotionFrames++;
+    if(pitchInFlight && noMotionFrames>10){
+      if(lastSpeed>15 && lastSpeed<135) recordPitch(lastSpeed);
+      pitchInFlight=false;
+      motionHistory=[];
+      lastSpeed=0;
+      detectBox.style.display='none';
+      fadeTrail();
+    }
+  }
+  prevFrame=cur;
+}
+
+function estimateSpeed(){
+  const hist = motionHistory.slice(-8);
+  if(hist.length<3) return 0;
+  let totalDist=0;
+  for(let i=1;i<hist.length;i++){
+    const dx=hist[i].x-hist[i-1].x, dy=hist[i].y-hist[i-1].y;
+    totalDist+=Math.sqrt(dx*dx+dy*dy);
+  }
+  const elapsed=(hist[hist.length-1].t - hist[0].t)/1000;
+  if(elapsed<=0) return 0;
+  const pixPerSec = totalDist/elapsed;
+  // Real-world scale
+  const feetPerSec = pixelsPerFoot ? pixPerSec/pixelsPerFoot : (pixPerSec/frameW)*28;
+  return feetPerSec * 0.6818; // ft/s -> mph
+}
+
+function updateDetectBox(cx, cy, diff){
+  const wrap = document.getElementById('cam-wrap');
+  const ww=wrap.clientWidth, wh=wrap.clientHeight;
+  const size = Math.min(70, 24+diff*0.25);
+  detectBox.style.display='block';
+  detectBox.style.left=((cx/frameW)*ww - size/2)+'px';
+  detectBox.style.top=((cy/frameH)*wh - size/2)+'px';
+  detectBox.style.width=size+'px'; detectBox.style.height=size+'px';
+  detectBox.style.borderColor = diff>90 ? 'var(--amber)' : 'var(--green)';
+}
+
+function appendTrail(cx, cy){
+  if(motionHistory.length<2) return;
+  const wrap = document.getElementById('cam-wrap');
+  const ww=wrap.clientWidth, wh=wrap.clientHeight;
+  const prev = motionHistory[motionHistory.length-2];
+  trailCtx.beginPath();
+  trailCtx.strokeStyle='rgba(0,255,136,0.55)';
+  trailCtx.lineWidth=2.5;
+  trailCtx.moveTo(prev.x/frameW*ww, prev.y/frameH*wh);
+  trailCtx.lineTo(cx/frameW*ww, cy/frameH*wh);
+  trailCtx.stroke();
+}
+
+function fadeTrail(){
+  let steps=0;
+  const fade=setInterval(()=>{
+    trailCtx.fillStyle='rgba(0,0,0,0.15)';
+    trailCtx.fillRect(0,0,trailCanvas.width,trailCanvas.height);
+    if(++steps>12) clearInterval(fade);
+  },60);
+}
+
+function showSpeed(mph){
+  hudVal.textContent = toDisplay(mph);
+  hudType.textContent = getPitchType(mph);
+  if(mph>=95) hudVal.className='danger';
+  else if(mph>=88) hudVal.className='warn';
+  else hudVal.className='';
+}
+
+function recordPitch(mph){
+  pitches.unshift({mph, type:getPitchType(mph), time:new Date()});
+  updateStats(); renderLog();
+}
+
+function updateStats(){
+  if(!pitches.length) return;
+  const vals = pitches.map(p=>toDisplay(p.mph));
+  document.getElementById('s-max').textContent=Math.max(...vals);
+  document.getElementById('s-avg').textContent=Math.round(vals.reduce((a,b)=>a+b,0)/vals.length);
+  document.getElementById('s-cnt').textContent=pitches.length;
+}
+
+function renderLog(){
+  if(!pitches.length){
+    document.getElementById('log-body').innerHTML='<div id="empty">-- no pitches recorded --</div>';
+    return;
+  }
+  document.getElementById('log-body').innerHTML=pitches.slice(0,15).map((p,i)=>{
+    const t=p.time;
+    const ts=[t.getHours(),t.getMinutes(),t.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+    return `<div class="le"><span class="le-n">${pitches.length-i}</span><span class="le-s">${toDisplay(p.mph)}</span><span class="le-t">${p.type}</span><span class="le-ts">${ts}</span></div>`;
+  }).join('');
+}
+
+function clearAll(){
+  pitches=[]; lastSpeed=0; pitchInFlight=false; motionHistory=[];
+  hudVal.textContent='--'; hudVal.className='';
+  hudType.textContent='READY';
+  document.getElementById('s-max').textContent='---';
+  document.getElementById('s-avg').textContent='---';
+  document.getElementById('s-cnt').textContent='0';
+  document.getElementById('log-body').innerHTML='<div id="empty">-- no pitches recorded --</div>';
+  if(trailCtx) trailCtx.clearRect(0,0,trailCanvas.width,trailCanvas.height);
+  detectBox.style.display='none';
+}
+
+function startCalib(){
+  if(!running){ alert('Start the camera first, then tap CALIB.'); return; }
+  calibPoints=[]; calibMode=true;
+  calibOverlayEl.style.display='flex';
+  document.getElementById('calib-msg').innerHTML='CALIBRATION<br><br>Tap the <b style="color:#ffaa00">pitcher\'s mound</b><br><span style="color:#555;font-size:10px">(release point)</span>';
+  document.getElementById('cline').setAttribute('opacity','0');
+  calibOverlayEl.querySelectorAll('.calib-dot').forEach(d=>d.remove());
+}
+
+function calibClick(e){
+  if(!calibMode) return;
+  const rect=calibOverlayEl.getBoundingClientRect();
+  const px=(e.clientX-rect.left)/rect.width;
+  const py=(e.clientY-rect.top)/rect.height;
+  const dot=document.createElement('div');
+  dot.className='calib-dot';
+  dot.style.left=(px*100)+'%'; dot.style.top=(py*100)+'%';
+  calibOverlayEl.appendChild(dot);
+  calibPoints.push({px,py});
+
+  if(calibPoints.length===1){
+    document.getElementById('calib-msg').innerHTML='CALIBRATION<br><br>Now tap <b style="color:#ffaa00">home plate</b><br><span style="color:#555;font-size:10px">(catcher\'s position)</span>';
+  } else if(calibPoints.length===2){
+    const p1=calibPoints[0], p2=calibPoints[1];
+    const dx=(p2.px-p1.px)*frameW, dy=(p2.py-p1.py)*frameH;
+    pixelsPerFoot = Math.sqrt(dx*dx+dy*dy)/60.5;
+    const cl=document.getElementById('cline');
+    cl.setAttribute('x1',p1.px*100); cl.setAttribute('y1',p1.py*100);
+    cl.setAttribute('x2',p2.px*100); cl.setAttribute('y2',p2.py*100);
+    cl.setAttribute('opacity','1');
+    document.getElementById('calib-msg').innerHTML=`CALIBRATED ✓<br><br><span style="color:var(--green)">${pixelsPerFoot.toFixed(1)} px / ft</span><br><span style="color:#555;font-size:10px">Closing in 2s...</span>`;
+    calibMode=false;
+    setTimeout(()=>{ calibOverlayEl.style.display='none'; calibOverlayEl.querySelectorAll('.calib-dot').forEach(d=>d.remove()); }, 2000);
+  }
+}
+</script>
+</body>
+</html>
